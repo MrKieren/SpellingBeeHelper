@@ -96,17 +96,8 @@ const SpellingBeeHelper = () => {
 }
 
 function render() {   
-    waitForElement("pz-moment__container")
-        .then((contentBox) => {
-            const autoStartContainer = document.createElement("div")
-            autoStartContainer.id = "sbh-autostart"
-            contentBox.appendChild(autoStartContainer)
-
-            ReactDOM.render(<AutoStart />, document.getElementById(autoStartContainer.id))
-        })
-        .catch((err) => {
-            console.error("Spelling Bee Helper:", err.message)
-        })
+    // AutoStart has no UI, so it doesn't need to be attached to the page.
+    ReactDOM.render(<AutoStart />, document.createElement("div"))
 
     waitForElement("sb-content-box")
         .then((contentBox) => {

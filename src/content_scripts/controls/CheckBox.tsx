@@ -10,10 +10,8 @@ type Props = {
 const CheckBox: React.FC<Props> = ({ label, initialValue, onChange, tag }) => {
     const [isToggled, setIsToggled] = useState(initialValue)
 
-    const handleToggle = (event: React.MouseEvent<HTMLLabelElement>) => {
-        if (event.target === event.currentTarget) {
-            setIsToggled(!isToggled)
-        }
+    const handleToggle = (event: React.ChangeEvent<HTMLInputElement>) => {
+        setIsToggled(event.target.checked)
     }
 
     useEffect(() => {
@@ -21,8 +19,8 @@ const CheckBox: React.FC<Props> = ({ label, initialValue, onChange, tag }) => {
     }, [isToggled, tag, onChange])
 
     return (
-        <label className="sbh-check-box" onClick={handleToggle}>
-            <input type="checkbox" />
+        <label className="sbh-check-box">
+            <input type="checkbox" checked={isToggled} onChange={handleToggle} />
             <span className="checkmark"></span>
             {label}
         </label>

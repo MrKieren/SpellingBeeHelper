@@ -13,7 +13,6 @@ const GAME_MOMENTS = "js-hook-pz-moment__game"
 const WELCOME_SCREEN = ".pz-moment__welcome"
 const CONGRATS_SCREEN = ".pz-moment__congrats"
 
-const BUTTON_WRAPPER = ".pz-moment__content"
 const MOMENT_BUTTONS = ".pz-moment__button.primary.default"
 const MOMENT_CLOSE_TEXT = ".pz-moment__close_text"
 
@@ -50,11 +49,18 @@ const closeCongratsScreen = () => {
     closeButton?.click()
 }
 
-const addButtonArea = (screenClassName: string, id: string): HTMLDivElement | null => {
-    const screenEl = document.querySelector(screenClassName) as HTMLElement | null
-    if (!screenEl) return null
- 
-    const buttonWrapper = screenEl.querySelector(BUTTON_WRAPPER) as HTMLDivElement | null
+const getWelcomeButtonArea = (): Element | null => {
+    // The wrappers on this screen have generated class names, so find the area from the button.
+    // Go up past the button's own wrapper, as the page adds more buttons to that later.
+    const buttonsWrapper = document.querySelector(`${WELCOME_SCREEN} ${MOMENT_BUTTONS}`)?.parentElement
+    return buttonsWrapper?.parentElement ?? null
+}
+
+const getCongratsButtonArea = (): Element | null => {
+    return document.querySelector(`${CONGRATS_SCREEN} .pz-moment__content`)
+}
+
+const addButtonArea = (buttonWrapper: Element | null, id: string): HTMLDivElement | null => {
     if (!buttonWrapper) return null
  
     const existing = document.getElementById(id)
@@ -72,7 +78,7 @@ const addAutoSkipWelcomeScreenOption = () => {
         return
     }
 
-    const container = addButtonArea(WELCOME_SCREEN, SKIP_WELCOME_SECTION)
+    const container = addButtonArea(getWelcomeButtonArea(), SKIP_WELCOME_SECTION)
     if (!container) return
 
     render(
@@ -90,7 +96,8 @@ const addAutoSkipCongratsScreenOption = () => {
         return
     }
 
-    const container = addButtonArea(CONGRATS_SCREEN, SKIP_CONGRATS_SECTION)
+    const container = addButtonArea(getCongratsButtonArea(), SKIP_CONGRATS_SECTION)
+    if (!container) return
 
     render(
         <CheckBox
@@ -110,7 +117,7 @@ const AutoStart = () => {
             return
         }
 
-        const observer = new MutationObserver(() => {
+        const updateScreens = () => {
             if (getSetting(GLOBAL_SETTING_SKIP_WELCOME_SCREEN, false)) {
                 closeWelcomeScreen()
             } else {
@@ -122,7 +129,9 @@ const AutoStart = () => {
             } else {
                 addAutoSkipCongratsScreenOption()
             }
-        })
+        }
+
+        const observer = new MutationObserver(updateScreens)
 
         const observerConfig = {
             attributes: true,
@@ -131,6 +140,9 @@ const AutoStart = () => {
         }
 
         observer.observe(gameMoments, observerConfig)
+
+        // A screen may already be showing, in which case nothing will change to trigger the observer.
+        updateScreens()
 
         return () => {
             observer.disconnect()
