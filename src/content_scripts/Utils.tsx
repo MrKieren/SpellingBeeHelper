@@ -1,5 +1,9 @@
-export function waitForElement(className: string, timeout = 10000): Promise<Element> {
-    return new Promise((resolve, reject) => {
+/**
+ * Waits for as long as it takes, as elements may only appear once the player
+ * has moved on from another screen.
+ */
+export function waitForElement(className: string): Promise<Element> {
+    return new Promise((resolve) => {
         const existing = document.getElementsByClassName(className)
         if (existing.length === 1) {
             resolve(existing[0])
@@ -18,10 +22,5 @@ export function waitForElement(className: string, timeout = 10000): Promise<Elem
             childList: true,
             subtree: true,
         })
-
-        setTimeout(() => {
-            observer.disconnect()
-            reject(new Error(`Timed out waiting for element: .${className}`))
-        }, timeout)
     })
 }
