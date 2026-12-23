@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import SpellingBee from "./SpellingBeeHelper"
 import { updateFoundWords, updateWordLengthDisplay } from "./FoundWordsParser"
 import { fetchData } from "./TodaysHintsParser"
@@ -23,7 +23,7 @@ jest.mock("./Settings", () => ({
     GLOBAL_SETTING_SHOW_TOTALS: "showTotals",
     GLOBAL_SETTING_SHOW_TWO_LETTER_LIST: "showTwoLetterList",
     GLOBAL_SETTING_UPDATE_WORD_LENGTHS: "updateWordLengths",
-    getSetting: jest.fn().mockReturnValue(true),
+    getSetting: jest.fn(),
     SPH_SETTINGS_CHANGED_EVENT: "spellingBeeSettingsChanged"
 }))
 
@@ -67,7 +67,7 @@ function setupDom() {
 
 /**
  * Append a direct sb-anagram child to trigger the observer's primary path.
- * jsdom fires MutationObserver callbacks synchronously on DOM mutation.
+ * Call flushWordListUpdate() afterwards to let the component respond.
  */
 function appendAnagram(parent: Element, text = "word"): Element {
     const el = document.createElement("li")
@@ -97,6 +97,22 @@ function appendWrappedAnagram(parent: Element): Element {
     return wrapper
 }
 
+/** Wait for the update() on mount to finish, so its calls aren't mistaken for later ones. */
+async function waitForInitialLoad() {
+    await waitFor(() => expect(updateFoundWords).toHaveBeenCalledTimes(1))
+}
+
+/**
+ * MutationObserver callbacks run in a microtask, and the component then waits
+ * on a timer before updating, so both have to be flushed in that order.
+ */
+async function flushWordListUpdate() {
+    await act(async () => {})
+    act(() => {
+        jest.runAllTimers()
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -105,6 +121,8 @@ describe("SpellingBeeHelper", () => {
     beforeEach(() => {
         jest.useFakeTimers()
         setupDom()
+        // Set here rather than in jest.mock(), as CRA's resetMocks clears it before each test.
+        ;(getSetting as jest.Mock).mockReturnValue(true)
         ;(updateFoundWords as jest.Mock).mockReturnValue(EMPTY_FOUND_WORDS_DATA)
         ;(fetchData as jest.Mock).mockResolvedValue(EMPTY_HINTS_DATA)
     })
@@ -181,9 +199,7 @@ describe("SpellingBeeHelper", () => {
             render(<SpellingBee updateError={jest.fn()} />)
 
             // Wait for the async update() to complete, then assert the negative
-            await waitFor(() => {
-                expect(fetchData).toHaveBeenCalledTimes(1)
-            })
+            await waitForInitialLoad()
             expect(updateWordLengthDisplay).not.toHaveBeenCalled()
         })
     })
@@ -195,93 +211,90 @@ describe("SpellingBeeHelper", () => {
     describe("watchWordListChanges observer", () => {
         it("calls updateFoundWords when a direct sb-anagram child is added", async () => {
             render(<SpellingBee updateError={jest.fn()} />)
-            await waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+            await waitForInitialLoad()
             ;(updateFoundWords as jest.Mock).mockClear()
 
             appendAnagram(wordListDrawer)
-            jest.runAllTimers()
+            await flushWordListUpdate()
 
             expect(updateFoundWords).toHaveBeenCalledTimes(1)
         })
 
         it("calls updateFoundWords when a nested sb-anagram is added inside a container", async () => {
             render(<SpellingBee updateError={jest.fn()} />)
-            await waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+            await waitForInitialLoad()
             ;(updateFoundWords as jest.Mock).mockClear()
 
             appendWrappedAnagram(wordListDrawer)
-            jest.runAllTimers()
+            await flushWordListUpdate()
 
             expect(updateFoundWords).toHaveBeenCalledTimes(1)
         })
 
         it("does NOT call updateFoundWords when a non-anagram element is added", async () => {
             render(<SpellingBee updateError={jest.fn()} />)
-            await waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+            await waitForInitialLoad()
             ;(updateFoundWords as jest.Mock).mockClear()
 
             appendNonAnagram(wordListDrawer)
-            jest.runAllTimers()
+            await flushWordListUpdate()
 
             expect(updateFoundWords).not.toHaveBeenCalled()
         })
 
         it("batches rapid successive word additions into a single updateFoundWords call", async () => {
             render(<SpellingBee updateError={jest.fn()} />)
-            await waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+            await waitForInitialLoad()
             ;(updateFoundWords as jest.Mock).mockClear()
 
             const drawer = wordListDrawer
             appendAnagram(drawer, "word1")
             appendAnagram(drawer, "word2")
             appendAnagram(drawer, "word3")
-            jest.runAllTimers()
+            await flushWordListUpdate()
 
-            // The observer may fire once or three times depending on jsdom
-            // batching, but updateFoundWords is always gated behind the
-            // setTimeout so each observer-fire leads to at most one call.
-            // What matters is that it was called at least once.
-            expect(updateFoundWords).toHaveBeenCalled()
+            expect(updateFoundWords).toHaveBeenCalledTimes(1)
         })
 
         it("calls updateWordLengthDisplay after a word is added when the setting is enabled", async () => {
             ;(getSetting as jest.Mock).mockReturnValue(true)
             render(<SpellingBee updateError={jest.fn()} />)
-            await waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+            await waitForInitialLoad()
             ;(updateWordLengthDisplay as jest.Mock).mockClear()
 
             appendAnagram(wordListDrawer)
-            jest.runAllTimers()
+            await flushWordListUpdate()
 
             expect(updateWordLengthDisplay).toHaveBeenCalled()
         })
 
-        it("does NOT call updateWordLengthDisplay after a word is added when the setting is disabled", async () => {
+        it("calls updateWordLengthDisplay with false after a word is added when the setting is disabled", async () => {
             ;(getSetting as jest.Mock).mockImplementation((key: string) =>
                 key === "updateWordLengths" ? false : true
             )
             render(<SpellingBee updateError={jest.fn()} />)
-            await waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+            await waitForInitialLoad()
             ;(updateWordLengthDisplay as jest.Mock).mockClear()
 
             appendAnagram(wordListDrawer)
-            jest.runAllTimers()
+            await flushWordListUpdate()
 
-            expect(updateWordLengthDisplay).not.toHaveBeenCalled()
+            expect(updateWordLengthDisplay).toHaveBeenCalledTimes(1)
+            expect(updateWordLengthDisplay).toHaveBeenCalledWith(false)
         })
 
         it("handles errors thrown by updateFoundWords without crashing the component", async () => {
             render(<SpellingBee updateError={jest.fn()} />)
-            await waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+            await waitForInitialLoad()
             ;(updateFoundWords as jest.Mock).mockImplementation(() => {
                 throw new Error("DOM parse error")
             })
+            ;(updateFoundWords as jest.Mock).mockClear()
 
-            expect(() => {
-                appendAnagram(wordListDrawer)
-                jest.runAllTimers()
-            }).not.toThrow()
+            appendAnagram(wordListDrawer)
+            await flushWordListUpdate()
 
+            expect(updateFoundWords).toHaveBeenCalledTimes(1)
             expect(screen.getByText("WordTotals")).toBeInTheDocument()
         })
 
@@ -301,7 +314,7 @@ describe("SpellingBeeHelper", () => {
     describe("watchGameScreenAppear observer", () => {
         it("calls updateFoundWords when the game screen gains the on-stage class", async () => {
             render(<SpellingBee updateError={jest.fn()} />)
-            await waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+            await waitForInitialLoad()
             ;(updateFoundWords as jest.Mock).mockClear()
 
             gameScreen.classList.add("on-stage")
@@ -315,13 +328,13 @@ describe("SpellingBeeHelper", () => {
             gameScreen.classList.add("on-stage")
 
             render(<SpellingBee updateError={jest.fn()} />)
-            await waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+            await waitForInitialLoad()
             ;(updateFoundWords as jest.Mock).mockClear()
 
             gameScreen.classList.remove("on-stage")
 
-            // Brief yield to let any queued microtasks settle, then assert nothing fired
-            await new Promise<void>((r) => setTimeout(r, 0))
+            // Let the observer's microtask run, then assert nothing fired
+            await act(async () => {})
             expect(updateFoundWords).not.toHaveBeenCalled()
         })
     })
@@ -333,7 +346,7 @@ describe("SpellingBeeHelper", () => {
     describe("SPH_SETTINGS_CHANGED_EVENT listener", () => {
         it("calls updateWordLengthDisplay with the new value when updateWordLengths setting changes", async () => {
             render(<SpellingBee updateError={jest.fn()} />)
-            await waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+            await waitForInitialLoad()
             ;(updateWordLengthDisplay as jest.Mock).mockClear()
 
             window.dispatchEvent(
@@ -347,7 +360,7 @@ describe("SpellingBeeHelper", () => {
 
         it("does NOT call updateWordLengthDisplay for unrelated setting changes", async () => {
             render(<SpellingBee updateError={jest.fn()} />)
-            await waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+            await waitForInitialLoad()
             ;(updateWordLengthDisplay as jest.Mock).mockClear()
 
             window.dispatchEvent(
@@ -361,7 +374,7 @@ describe("SpellingBeeHelper", () => {
 
         it("removes the event listener on unmount", async () => {
             const { unmount } = render(<SpellingBee updateError={jest.fn()} />)
-            await waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+            await waitForInitialLoad()
 
             unmount()
             ;(updateWordLengthDisplay as jest.Mock).mockClear()
